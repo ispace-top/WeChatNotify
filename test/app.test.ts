@@ -1,223 +1,206 @@
 import request from 'supertest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import type { AppConfig } from '../src/config';
-import { WeChatApiError } from '../src/errors';
-import type { WeChatClient } from '../src/wechat';
+import { ChannelError } from '../src/errors';
+import type { HttpInstance } from '../src/providers/types';
+import { Runtime } from '../src/runtime';
+import { createTestConfig, fakeHttp, fakeProvider } from './helpers';
 
-const config: AppConfig = {
-  port: 8080,
-  logLevel: 'error',
-  wechat: {
-    corpId: 'corp-id',
-    corpSecret: 'corp-secret',
-    agentId: '1000002',
-    toUser: '@all',
-    author: 'NAS 通知',
-    url: 'https://example.com',
-    thumbId: 'media-id',
-  },
-};
-
-function createMockClient() {
-  return { send: vi.fn().mockResolvedValue(undefined) };
+interface BuildOptions {
+  overrides?: Partial<AppConfig>;
+  sendImpl?: () => Promise<void>;
 }
 
-function buildApp(overrides: Partial<AppConfig> = {}, client = createMockClient()) {
-  const app = createApp({
-    config: { ...config, ...overrides, wechat: { ...config.wechat, ...(overrides.wechat ?? {}) } },
-    client: client as unknown as WeChatClient,
+function build(options: BuildOptions = {}) {
+  const provider = fakeProvider('wecom-webhook', '企业微信群机器人', async () => {
+    if (options.sendImpl !== undefined) await options.sendImpl();
   });
-  return { app, client };
+  const config = createTestConfig(options.overrides ?? {});
+  const runtime = new Runtime(fakeHttp() as unknown as HttpInstance, config, { providers: [provider] });
+  const app = createApp({ runtime });
+  return { app, runtime, provider, config };
 }
 
 describe('HTTP 接口', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('GET /health 返回健康状态', async () => {
-    const { app } = buildApp();
+  it('GET /health 返回健康状态与已启用渠道', async () => {
+    const { app } = build();
     const response = await request(app).get('/health');
-
     expect(response.status).toBe(200);
-    expect(response.body.status).toBe('ok');
+    expect(response.body).toMatchObject({ status: 'ok', channels: ['wecom-webhook'] });
     expect(response.body.version).toBeTypeOf('string');
   });
 
   it('GET / 返回服务信息', async () => {
-    const { app } = buildApp();
+    const { app } = build();
     const response = await request(app).get('/');
-
     expect(response.status).toBe(200);
     expect(response.body.name).toBe('WeChatNotify');
+    expect(response.body.channels).toHaveLength(1);
   });
 
   it('缺少参数时返回 400 且不发送消息', async () => {
-    const { app, client } = buildApp();
+    const { app, provider } = build();
     const response = await request(app).get('/notify/nas');
-
     expect(response.status).toBe(400);
     expect(response.body.data.success).toBe(false);
-    expect(client.send).not.toHaveBeenCalled();
+    expect(provider.send).not.toHaveBeenCalled();
   });
 
-  it('正常发送 text 消息并返回兼容的响应结构', async () => {
-    const { app, client } = buildApp();
+  it('默认类型：未配置 THUMB_ID 时使用 text', async () => {
+    const { app, provider } = build();
+    const response = await request(app).get('/notify/nas').query({ info: 'hello' });
+    expect(response.status).toBe(200);
+    expect(provider.send).toHaveBeenCalledWith(
+      expect.objectContaining({ info: 'hello', type: 'text' }),
+    );
+  });
+
+  it('正常发送并返回兼容的响应结构', async () => {
+    const { app, provider } = build();
     const response = await request(app)
       .get('/notify/nas')
-      .query({ title: 'NAS 告警', info: '磁盘温度过高', type: 'text' });
+      .query({ title: 'NAS 告警', info: '磁盘温度过高', type: 'markdown' });
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ code: 200, data: { success: true, msg: 'Msg send!' } });
-    expect(client.send).toHaveBeenCalledWith('text', 'NAS 告警', '磁盘温度过高', undefined);
+    expect(response.body.code).toBe(200);
+    expect(response.body.data).toMatchObject({ success: true, msg: 'Msg send!' });
+    expect(response.body.data.results).toHaveLength(1);
+    expect(provider.send).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'NAS 告警', info: '磁盘温度过高', type: 'markdown' }),
+    );
   });
 
-  it('支持 POST 表单参数', async () => {
-    const { app, client } = buildApp();
+  it('支持 POST 表单、@提醒与接收人覆盖', async () => {
+    const { app, provider } = build();
     const response = await request(app)
       .post('/notify/nas')
       .type('form')
-      .send({ title: '标题', info: '内容', type: 'textCard' });
+      .send({ title: 't', info: 'i', type: 'text', at: 'user1,user2', toUser: 'boss' });
 
     expect(response.status).toBe(200);
-    expect(client.send).toHaveBeenCalledWith('textcard', '标题', '内容', undefined);
+    expect(provider.send).toHaveBeenCalledWith(
+      expect.objectContaining({ at: ['user1', 'user2'], toUser: 'boss' }),
+    );
   });
 
-  it('支持 JSON body 与接收人覆盖参数', async () => {
-    const { app, client } = buildApp();
-    const response = await request(app)
-      .post('/notify/nas')
-      .send({ title: '标题', info: '内容', type: 'text', toUser: 'user1|user2' });
-
-    expect(response.status).toBe(200);
-    expect(client.send).toHaveBeenCalledWith('text', '标题', '内容', 'user1|user2');
+  it('模板会应用到正文', async () => {
+    const { app, provider } = build({ overrides: { template: '[{{host}}] {{info}}' } });
+    await request(app).get('/notify/nas').query({ info: 'hello' });
+    expect(provider.send).toHaveBeenCalledWith(expect.objectContaining({ info: '[nas-test] hello' }));
   });
 
-  it('未指定 type 且配置了 THUMB_ID 时默认 html（保持历史行为）', async () => {
-    const { app, client } = buildApp();
-    const response = await request(app).get('/notify/nas').query({ title: '标题', info: '内容' });
-
-    expect(response.status).toBe(200);
-    expect(client.send).toHaveBeenCalledWith('html', '标题', '内容', undefined);
-  });
-
-  it('未指定 type 且没有 THUMB_ID 时默认 text（开箱可用）', async () => {
-    const { app, client } = buildApp({ wechat: { ...config.wechat, thumbId: undefined } });
-    const response = await request(app).get('/notify/nas').query({ info: '内容' });
-
-    expect(response.status).toBe(200);
-    expect(client.send).toHaveBeenCalledWith('text', '', '内容', undefined);
-  });
-
-  it('兼容 /notify 短路径', async () => {
-    const { app } = buildApp();
-    const response = await request(app).get('/notify').query({ info: 'hello' });
-
-    expect(response.status).toBe(200);
-  });
-
-  it('不支持的消息类型返回 400', async () => {
-    const { app, client } = buildApp();
-    const response = await request(app)
-      .get('/notify/nas')
-      .query({ info: 'hello', type: 'markdown' });
-
+  it('不支持的类型返回 400', async () => {
+    const { app, provider } = build();
+    const response = await request(app).get('/notify/nas').query({ info: 'x', type: 'video' });
     expect(response.status).toBe(400);
-    expect(response.body.data.msg).toContain('不支持的消息类型');
-    expect(client.send).not.toHaveBeenCalled();
+    expect(provider.send).not.toHaveBeenCalled();
   });
 
-  it('企业微信接口错误返回 502 与错误码', async () => {
-    const { app, client } = buildApp();
-    client.send.mockRejectedValueOnce(new WeChatApiError('发送消息失败：40013 invalid corpid', 40013, 'invalid corpid'));
+  it('未知渠道返回 400', async () => {
+    const { app } = build();
+    const response = await request(app).get('/notify/nas').query({ info: 'x', channels: 'telegram' });
+    expect(response.status).toBe(400);
+    expect(response.body.data.msg).toContain('未配置');
+  });
 
-    const response = await request(app).get('/notify/nas').query({ info: 'hello', type: 'text' });
-
+  it('渠道失败且不可重试时返回 502', async () => {
+    const { app } = build({
+      overrides: { retry: { maxAttempts: 1, baseDelayMs: 100 } },
+      sendImpl: async () => {
+        throw new ChannelError('wecom-webhook', 'invalid webhook', { errcode: 93000 });
+      },
+    });
+    const response = await request(app).get('/notify/nas').query({ info: 'x' });
     expect(response.status).toBe(502);
-    expect(response.body.data).toMatchObject({ success: false, errcode: 40013 });
+    expect(response.body.data.failures).toHaveLength(1);
+    expect(response.body.data.failures[0]).toMatchObject({ channel: 'wecom-webhook', errcode: 93000 });
   });
 
-  it('未知路径返回 404', async () => {
-    const { app } = buildApp();
-    const response = await request(app).get('/not-a-route');
+  it('可重试的失败会加入重试队列并返回 202', async () => {
+    const { app, runtime } = build({
+      overrides: { retry: { maxAttempts: 3, baseDelayMs: 60000 } },
+      sendImpl: async () => {
+        throw new ChannelError('wecom-webhook', 'timeout', { retriable: true });
+      },
+    });
+    try {
+      const response = await request(app).get('/notify/nas').query({ info: 'x' });
+      expect(response.status).toBe(202);
+      expect(response.body.data.queued).toBe(true);
+      expect(runtime.queue.getStats().pending).toBe(1);
+    } finally {
+      runtime.stop();
+    }
+  });
 
+  it('在去重窗口内重复消息只发送一次', async () => {
+    const { app, provider } = build({ overrides: { dedupe: { windowMs: 60000 } } });
+    const first = await request(app).get('/notify/nas').query({ info: 'same' });
+    const second = await request(app).get('/notify/nas').query({ info: 'same' });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(second.body.data.deduped).toBe(true);
+    expect(provider.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('触发限流时返回 429 与 Retry-After', async () => {
+    const { app } = build({ overrides: { rateLimit: { windowMs: 60000, max: 1 } } });
+    const first = await request(app).get('/notify/nas').query({ info: 'a' });
+    const second = await request(app).get('/notify/nas').query({ info: 'b' });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(429);
+    expect(second.headers['retry-after']).toBeDefined();
+  });
+
+  it('记录发送日志', async () => {
+    const { app, runtime } = build();
+    await request(app).get('/notify/nas').query({ info: 'log-me' });
+    const logs = runtime.logs.list(10);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ title: '', infoPreview: 'log-me', success: true, statusCode: 200 });
+  });
+
+  it('未知路径返回 404，且不暴露 X-Powered-By', async () => {
+    const { app } = build();
+    const response = await request(app).get('/nope');
     expect(response.status).toBe(404);
-  });
-
-  it('不暴露 X-Powered-By 响应头', async () => {
-    const { app } = buildApp();
-    const response = await request(app).get('/health');
-
     expect(response.headers['x-powered-by']).toBeUndefined();
   });
 });
 
-describe('可选访问令牌（AUTH_TOKEN）', () => {
+describe('AUTH_TOKEN 鉴权', () => {
   const authConfig: Partial<AppConfig> = { authToken: 'super-secret-token' };
 
-  it('未携带 token 时返回 401', async () => {
-    const { app, client } = buildApp(authConfig);
-    const response = await request(app).get('/notify/nas').query({ info: 'hello' });
-
+  it('未携带 token 返回 401', async () => {
+    const { app, provider } = build({ overrides: authConfig });
+    const response = await request(app).get('/notify/nas').query({ info: 'x' });
     expect(response.status).toBe(401);
-    expect(client.send).not.toHaveBeenCalled();
+    expect(provider.send).not.toHaveBeenCalled();
   });
 
-  it('query 携带正确 token 时放行', async () => {
-    const { app } = buildApp(authConfig);
-    const response = await request(app)
-      .get('/notify/nas')
-      .query({ info: 'hello', token: 'super-secret-token' });
-
-    expect(response.status).toBe(200);
-  });
-
-  it('X-Auth-Token 请求头放行', async () => {
-    const { app } = buildApp(authConfig);
-    const response = await request(app)
-      .post('/notify/nas')
-      .set('X-Auth-Token', 'super-secret-token')
-      .send({ info: 'hello' });
-
-    expect(response.status).toBe(200);
-  });
-
-  it('Authorization: Bearer 放行', async () => {
-    const { app } = buildApp(authConfig);
-    const response = await request(app)
-      .get('/notify/nas')
-      .query({ info: 'hello' })
-      .set('Authorization', 'Bearer super-secret-token');
-
-    expect(response.status).toBe(200);
+  it('支持 query / X-Auth-Token / Bearer 三种方式', async () => {
+    const { app } = build({ overrides: authConfig });
+    await expect(
+      request(app).get('/notify/nas').query({ info: 'x', token: 'super-secret-token' }),
+    ).resolves.toMatchObject({ status: 200 });
+    await expect(
+      request(app)
+        .post('/notify/nas')
+        .set('X-Auth-Token', 'super-secret-token')
+        .send({ info: 'x' }),
+    ).resolves.toMatchObject({ status: 200 });
+    await expect(
+      request(app)
+        .get('/notify')
+        .query({ info: 'x' })
+        .set('Authorization', 'Bearer super-secret-token'),
+    ).resolves.toMatchObject({ status: 200 });
   });
 
   it('错误 token 返回 401', async () => {
-    const { app } = buildApp(authConfig);
-    const response = await request(app)
-      .get('/notify/nas')
-      .query({ info: 'hello', token: 'wrong-token' });
-
+    const { app } = build({ overrides: authConfig });
+    const response = await request(app).get('/notify/nas').query({ info: 'x', token: 'wrong' });
     expect(response.status).toBe(401);
-  });
-
-  it('健康检查不需要 token', async () => {
-    const { app } = buildApp(authConfig);
-    const response = await request(app).get('/health');
-
-    expect(response.status).toBe(200);
-  });
-});
-
-describe('POST 请求体中的令牌', () => {
-  it('表单 body 携带 token 时放行', async () => {
-    const { app } = buildApp({ authToken: 'super-secret-token' });
-    const response = await request(app)
-      .post('/notify/nas')
-      .type('form')
-      .send({ token: 'super-secret-token', info: 'hello', type: 'text' });
-
-    expect(response.status).toBe(200);
   });
 });

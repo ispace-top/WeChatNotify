@@ -36,14 +36,14 @@
     <rect x="64" y="208" width="128" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
     <text x="128" y="231" fill="#8FE8BB" text-anchor="middle">企业微信</text>
 
-    <rect x="204" y="208" width="96" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
-    <text x="252" y="231" fill="#8FE8BB" text-anchor="middle">Docker</text>
+    <rect x="204" y="208" width="118" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
+    <text x="263" y="231" fill="#8FE8BB" text-anchor="middle">8 通道转发</text>
 
-    <rect x="312" y="208" width="128" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
-    <text x="376" y="231" fill="#8FE8BB" text-anchor="middle">多架构镜像</text>
+    <rect x="334" y="208" width="96" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
+    <text x="382" y="231" fill="#8FE8BB" text-anchor="middle">Docker</text>
 
-    <rect x="452" y="208" width="106" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
-    <text x="505" y="231" fill="#8FE8BB" text-anchor="middle">零成本</text>
+    <rect x="442" y="208" width="128" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
+    <text x="506" y="231" fill="#8FE8BB" text-anchor="middle">多架构镜像</text>
   </g>
 
   <text x="64" y="284" fill="#4E7A66" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13">github.com/ispace-top/WeChatNotify</text>

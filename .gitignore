@@ -16,3 +16,6 @@ coverage/
 .vscode/
 
 yarn.lock
+
+# Web 控制台持久化配置
+data/

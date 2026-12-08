@@ -1,153 +1,133 @@
 import { describe, expect, it } from 'vitest';
-import type { WeChatConfig } from '../src/config';
 import { ValidationError } from '../src/errors';
 import {
-  buildMessage,
+  formatLocalTime,
   normalizeType,
+  parseAtList,
   parseNotifyRequest,
+  renderTemplate,
+  toMarkdown,
+  toPlainText,
   truncateBytes,
   TEXT_CONTENT_MAX_BYTES,
-  TITLE_MAX_BYTES,
 } from '../src/messages';
 
-const baseConfig: WeChatConfig = {
-  corpId: 'corp-id',
-  corpSecret: 'corp-secret',
-  agentId: '1000002',
-  toUser: '@all',
-  author: 'NAS 通知',
-  url: 'https://example.com',
-  thumbId: 'media-id',
-};
-
 describe('normalizeType', () => {
-  it('默认使用 html（保持历史兼容）', () => {
+  it('默认类型可配置（默认 html）', () => {
     expect(normalizeType(undefined)).toBe('html');
-    expect(normalizeType('')).toBe('html');
+    expect(normalizeType('', 'text')).toBe('text');
+    expect(normalizeType(undefined, 'markdown')).toBe('markdown');
   });
 
-  it('大小写不敏感，并忽略首尾引号', () => {
+  it('大小写不敏感并去除首尾引号', () => {
     expect(normalizeType('text')).toBe('text');
     expect(normalizeType("'text'")).toBe('text');
     expect(normalizeType('TEXTCARD')).toBe('textcard');
-    expect(normalizeType(' textCard ')).toBe('textcard');
+    expect(normalizeType('Markdown')).toBe('markdown');
+    expect(normalizeType('md')).toBe('markdown');
     expect(normalizeType('mpnews')).toBe('html');
   });
 
   it('未知类型抛出 ValidationError', () => {
-    expect(() => normalizeType('markdown')).toThrow(ValidationError);
+    expect(() => normalizeType('video')).toThrow(ValidationError);
+  });
+});
+
+describe('parseAtList', () => {
+  it('支持逗号 / 竖线 / 中文逗号分隔', () => {
+    expect(parseAtList('user1,user2|user3，user4')).toEqual(['user1', 'user2', 'user3', 'user4']);
   });
 
-  it('兼容 query 数组', () => {
-    expect(normalizeType(['text', 'html'])).toBe('text');
+  it('all / @all 归一化为 @all', () => {
+    expect(parseAtList('all')).toEqual(['@all']);
+    expect(parseAtList('@ALL')).toEqual(['@all']);
+  });
+
+  it('空值返回 undefined 并去重', () => {
+    expect(parseAtList(undefined)).toBeUndefined();
+    expect(parseAtList(' , ')).toBeUndefined();
+    expect(parseAtList('u1,u1,u2')).toEqual(['u1', 'u2']);
   });
 });
 
 describe('parseNotifyRequest', () => {
-  it('解析 title / info', () => {
-    expect(parseNotifyRequest({ title: '标题', info: '内容' })).toEqual({
+  it('解析 title / info 与 type', () => {
+    expect(parseNotifyRequest({ title: '标题', info: '内容', type: 'markdown' })).toEqual({
       title: '标题',
       info: '内容',
-      type: 'html',
+      type: 'markdown',
       toUser: undefined,
+      at: undefined,
+      channels: undefined,
     });
   });
 
-  it('content 可作为 info 的别名', () => {
-    expect(parseNotifyRequest({ title: '标题', content: '内容' }).info).toBe('内容');
+  it('content 可作为 info 别名，toUser / at / channels 可覆盖', () => {
+    const parsed = parseNotifyRequest({
+      title: 't',
+      content: 'body',
+      toUser: 'user1',
+      at: 'all',
+      channels: 'wecom-app,dingtalk',
+    });
+    expect(parsed.info).toBe('body');
+    expect(parsed.toUser).toBe('user1');
+    expect(parsed.at).toEqual(['@all']);
+    expect(parsed.channels).toEqual(['wecom-app', 'dingtalk']);
   });
 
-  it('支持接收人覆盖参数', () => {
-    expect(parseNotifyRequest({ info: 'x', toUser: 'user1|user2' }).toUser).toBe('user1|user2');
-    expect(parseNotifyRequest({ info: 'x', to_user: 'user3' }).toUser).toBe('user3');
-    expect(parseNotifyRequest({ info: 'x', touser: 'user4' }).toUser).toBe('user4');
+  it('channels 支持单数参数与别名归一化（保留原值由 registry 处理）', () => {
+    expect(parseNotifyRequest({ info: 'x', channel: 'WeCom' }).channels).toEqual(['wecom']);
   });
 
-  it('title 与 info 同时缺失时抛出错误', () => {
+  it('title 与 info 同时为空时抛出错误', () => {
     expect(() => parseNotifyRequest({})).toThrow(ValidationError);
-    expect(() => parseNotifyRequest({ p: '' })).toThrow(ValidationError);
-  });
-
-  it('title 可以为空，只要有 info', () => {
-    const parsed = parseNotifyRequest({ info: 'only content' });
-    expect(parsed.title).toBe('');
-    expect(parsed.info).toBe('only content');
   });
 });
 
 describe('truncateBytes', () => {
-  it('不超限时原样返回', () => {
-    expect(truncateBytes('hello', 10)).toBe('hello');
-  });
-
-  it('按字节截断且不产生乱码', () => {
+  it('按 UTF-8 字节安全截断', () => {
     const truncated = truncateBytes('中'.repeat(1000), TEXT_CONTENT_MAX_BYTES);
     expect(Buffer.byteLength(truncated, 'utf8')).toBeLessThanOrEqual(TEXT_CONTENT_MAX_BYTES);
     expect(truncated).not.toContain('�');
-  });
-
-  it('不会截断半个 emoji', () => {
-    const truncated = truncateBytes('😀'.repeat(10), 7);
-    expect(truncated).toBe('😀');
+    expect(truncateBytes('😀'.repeat(10), 7)).toBe('😀');
   });
 });
 
-describe('buildMessage', () => {
-  it('text：标题拼接在正文前并限制在 2048 字节内', () => {
-    const message = buildMessage('text', '标题', '内容', baseConfig) as {
-      msgtype: string;
-      text: { content: string };
-    };
-    expect(message.msgtype).toBe('text');
-    expect(message.text.content).toBe('标题\n\n内容');
-
-    const long = buildMessage('text', '', 'a'.repeat(5000), baseConfig) as {
-      text: { content: string };
-    };
-    expect(Buffer.byteLength(long.text.content, 'utf8')).toBeLessThanOrEqual(TEXT_CONTENT_MAX_BYTES);
+describe('renderTemplate', () => {
+  it('替换已知变量并保留未知变量', () => {
+    const rendered = renderTemplate('[{{host}}] {{title}} {{unknown}}', {
+      title: '报警',
+      info: '正文',
+      time: '2026-01-01 00:00:00',
+      host: 'nas',
+      type: 'text',
+    });
+    expect(rendered).toBe('[nas] 报警 {{unknown}}');
   });
 
-  it('textCard：包含标题、描述、跳转链接', () => {
-    const message = buildMessage('textcard', '标题', '描述', baseConfig) as {
-      msgtype: string;
-      textcard: Record<string, string>;
-    };
-    expect(message.msgtype).toBe('textcard');
-    expect(message.textcard.title).toBe('标题');
-    expect(message.textcard.description).toBe('描述');
-    expect(message.textcard.url).toBe(baseConfig.url);
-    expect(message.textcard.btntxt).toBe('更多');
+  it('支持变量两侧空格', () => {
+    expect(
+      renderTemplate('{{ info }}', { title: '', info: 'x', time: '', host: '', type: 'text' }),
+    ).toBe('x');
+  });
+});
+
+describe('toPlainText / toMarkdown', () => {
+  it('拼接标题与正文', () => {
+    expect(toPlainText('标题', '正文')).toBe('标题\n\n正文');
+    expect(toPlainText('', '正文')).toBe('正文');
+    expect(toMarkdown('标题', '正文')).toBe('**标题**\n\n正文');
   });
 
-  it('textCard：空标题时使用默认标题', () => {
-    const message = buildMessage('textcard', '', '描述', baseConfig) as {
-      textcard: { title: string };
-    };
-    expect(message.textcard.title.length).toBeGreaterThan(0);
+  it('markdown 标题中的特殊字符会被转义', () => {
+    expect(toMarkdown('a*b_c', 'x')).toBe('**a\\*b\\_c**\n\nx');
   });
+});
 
-  it('html：换行转换为 <br/>，并生成摘要', () => {
-    const message = buildMessage('html', '标题', '第一行\n第二行', baseConfig) as {
-      msgtype: string;
-      mpnews: { articles: Array<Record<string, string>> };
-    };
-    expect(message.msgtype).toBe('mpnews');
-    const article = message.mpnews.articles[0]!;
-    expect(article.content).toBe('第一行<br/>第二行');
-    expect(article.digest).toBe('第一行 第二行');
-    expect(article.thumb_media_id).toBe('media-id');
-  });
-
-  it('html：缺少 THUMB_ID 时给出明确错误', () => {
-    expect(() => buildMessage('html', '标题', '内容', { ...baseConfig, thumbId: undefined })).toThrow(
-      ValidationError,
-    );
-  });
-
-  it('标题超长时会被截断', () => {
-    const message = buildMessage('textcard', '标'.repeat(200), '描述', baseConfig) as {
-      textcard: { title: string };
-    };
-    expect(Buffer.byteLength(message.textcard.title, 'utf8')).toBeLessThanOrEqual(TITLE_MAX_BYTES);
+describe('formatLocalTime', () => {
+  it('输出 YYYY-MM-DD HH:mm:ss', () => {
+    const formatted = formatLocalTime(new Date(2026, 0, 2, 3, 4, 5));
+    expect(formatted).toBe('2026-01-02 03:04:05');
   });
 });

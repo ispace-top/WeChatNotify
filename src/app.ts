@@ -1,33 +1,25 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { createAdminRouter } from './admin';
+import type { ChannelsSettings } from './channels';
 import type { AppConfig } from './config';
-import { ValidationError, WeChatApiError } from './errors';
+import { ValidationError } from './errors';
+import { DedupeCache } from './guards';
 import { logger } from './logger';
-import { parseNotifyRequest, pickString, type NotifyRequest } from './messages';
-import type { WeChatClient } from './wechat';
+import { parseNotifyRequest, pickString } from './messages';
+import type { ChannelSendResult, NotificationMessage } from './providers/types';
+import type { Runtime } from './runtime';
+import { applyTemplate } from './service';
+import { APP_VERSION } from './version';
 
 export interface AppDependencies {
-  config: AppConfig;
-  client: WeChatClient;
+  runtime: Runtime;
+  /** Web 配置页保存回调（不传则不启用 /admin） */
+  saveConfig?: (channels: ChannelsSettings, template: string) => AppConfig;
 }
 
-function readVersion(): string {
-  try {
-    const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')) as {
-      version?: string;
-    };
-    return pkg.version ?? 'unknown';
-  } catch {
-    return 'unknown';
-  }
-}
-
-const VERSION = readVersion();
-
-function successBody(message: string): Record<string, unknown> {
-  return { code: 200, data: { success: true, msg: message } };
+function successBody(message: string, extra?: Record<string, unknown>): Record<string, unknown> {
+  return { code: 200, data: { success: true, msg: message, ...extra } };
 }
 
 function failureBody(
@@ -38,7 +30,6 @@ function failureBody(
   return { code, data: { success: false, msg: message, ...extra } };
 }
 
-/** 定长比较，避免通过响应时间猜测 token */
 function safeEqual(left: string, right: string): boolean {
   const leftBuffer = Buffer.from(left, 'utf8');
   const rightBuffer = Buffer.from(right, 'utf8');
@@ -51,8 +42,8 @@ function extractAuthToken(req: Request): string | undefined {
     pickString(req.query.token) ?? pickString(req.query.access_token) ?? pickString(req.query.key);
   if (fromQuery !== undefined && fromQuery.trim() !== '') return fromQuery.trim();
 
-  // POST 表单 / JSON 场景下 token 也可能放在请求体里
-  const body = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {};
+  const body =
+    typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {};
   const fromBody = pickString(body.token) ?? pickString(body.access_token) ?? pickString(body.key);
   if (fromBody !== undefined && fromBody.trim() !== '') return fromBody.trim();
 
@@ -73,10 +64,25 @@ function pickRequestParameters(req: Request): Record<string, unknown> {
   return { ...fromQuery, ...fromBody };
 }
 
+function defaultMessageType(config: AppConfig): 'text' | 'html' {
+  return config.channels.wecomApp?.thumbId === undefined ? 'text' : 'html';
+}
+
+function summarizeFailures(results: ChannelSendResult[]): Array<Record<string, unknown>> {
+  return results
+    .filter((result) => !result.success)
+    .map((result) => ({
+      channel: result.channel,
+      error: result.error,
+      errcode: result.errcode,
+      retriable: result.retriable,
+    }));
+}
+
 /**
  * 创建 Express 应用（不负责 listen，便于单元测试）。
  */
-export function createApp({ config, client }: AppDependencies): Express {
+export function createApp({ runtime, saveConfig }: AppDependencies): Express {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
@@ -91,16 +97,17 @@ export function createApp({ config, client }: AppDependencies): Express {
   });
 
   const authorize = (req: Request, res: Response, next: NextFunction): void => {
-    if (config.authToken === undefined) {
+    const authToken = runtime.config.authToken;
+    if (authToken === undefined) {
       next();
       return;
     }
     const provided = extractAuthToken(req);
-    if (provided !== undefined && safeEqual(provided, config.authToken)) {
+    if (provided !== undefined && safeEqual(provided, authToken)) {
       next();
       return;
     }
-    logger.warn('鉴权失败', { path: req.path });
+    logger.warn('通知接口鉴权失败', { path: req.path, ip: req.ip });
     res.status(401).json(failureBody(401, '未授权：token 缺失或不正确'));
   };
 
@@ -108,28 +115,135 @@ export function createApp({ config, client }: AppDependencies): Express {
     res.json({
       status: 'ok',
       name: 'wechat-notify',
-      version: VERSION,
+      version: APP_VERSION,
+      channels: runtime.registry.names(),
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     });
   });
 
   app.get('/', (_req, res) => {
+    const adminEnabled = runtime.config.admin.password !== undefined && saveConfig !== undefined;
     res.json({
       name: 'WeChatNotify',
-      version: VERSION,
-      description: 'NAS 通知 → 企业微信转发服务',
-      endpoints: { notify: '/notify/nas', health: '/health' },
+      version: APP_VERSION,
+      description: 'NAS 通知 → 多通道消息转发服务',
+      channels: runtime.registry.list(),
+      endpoints: {
+        notify: '/notify/nas',
+        health: '/health',
+        ...(adminEnabled ? { admin: '/admin' } : {}),
+      },
     });
   });
 
   const notifyHandler = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const startedAt = Date.now();
+    const config = runtime.config;
     try {
-      // 未显式指定 type 时：配置了 THUMB_ID 用 html（图文，保持历史行为），否则用 text 保证开箱可用
-      const defaultType = config.wechat.thumbId === undefined ? 'text' : 'html';
-      const request: NotifyRequest = parseNotifyRequest(pickRequestParameters(req), defaultType);
-      await client.send(request.type, request.title, request.info, request.toUser);
-      res.status(200).json(successBody('Msg send!'));
+      const request = parseNotifyRequest(pickRequestParameters(req), defaultMessageType(config));
+      const clientIp = req.ip ?? 'unknown';
+
+      const rate = runtime.rateLimiter.consume(clientIp);
+      if (!rate.allowed) {
+        logger.warn('触发限流', { ip: clientIp, path: req.path });
+        runtime.logs.add({
+          clientIp,
+          title: request.title,
+          infoPreview: request.info,
+          type: request.type,
+          results: [],
+          success: false,
+          deduped: false,
+          queued: false,
+          statusCode: 429,
+          durationMs: Date.now() - startedAt,
+        });
+        res.set('Retry-After', String(rate.retryAfterSeconds));
+        res.status(429).json(
+          failureBody(429, `请求过于频繁，请 ${rate.retryAfterSeconds} 秒后重试`, {
+            retryAfterSeconds: rate.retryAfterSeconds,
+          }),
+        );
+        return;
+      }
+
+      const message: NotificationMessage = {
+        title: request.title,
+        info: applyTemplate(config, { title: request.title, info: request.info, type: request.type }),
+        type: request.type,
+        ...(request.at === undefined ? {} : { at: request.at }),
+        ...(request.toUser === undefined ? {} : { toUser: request.toUser }),
+      };
+
+      const dedupeKey = DedupeCache.keyOf(message, request.channels);
+      if (runtime.dedupe.seen(dedupeKey)) {
+        logger.info('消息命中去重窗口，已忽略', { title: request.title });
+        runtime.logs.add({
+          clientIp,
+          title: request.title,
+          infoPreview: request.info,
+          type: request.type,
+          channels: request.channels,
+          results: [],
+          success: true,
+          deduped: true,
+          queued: false,
+          statusCode: 200,
+          durationMs: Date.now() - startedAt,
+        });
+        res.status(200).json(
+          successBody('消息在去重窗口内已发送过，已忽略', { results: [], deduped: true }),
+        );
+        return;
+      }
+
+      const results = await runtime.registry.send(message, request.channels);
+      const failed = results.filter((result) => !result.success);
+      const allSuccess = failed.length === 0;
+      const retriable = failed.some((result) => result.retriable);
+
+      let queued = false;
+      if (!allSuccess && retriable && config.retry.maxAttempts > 1) {
+        queued = runtime.queue.schedule(message, request.channels, 2, results) !== undefined;
+      }
+
+      const statusCode = allSuccess ? 200 : queued ? 202 : 502;
+      runtime.logs.add({
+        clientIp,
+        title: request.title,
+        infoPreview: request.info,
+        type: request.type,
+        channels: request.channels,
+        results,
+        success: allSuccess,
+        deduped: false,
+        queued,
+        statusCode,
+        durationMs: Date.now() - startedAt,
+      });
+
+      if (allSuccess) {
+        res.status(200).json(successBody('Msg send!', { results }));
+        return;
+      }
+      if (queued) {
+        res.status(202).json(
+          failureBody(202, '部分渠道发送失败，已加入重试队列', {
+            results,
+            failures: summarizeFailures(results),
+            queued: true,
+          }),
+        );
+        return;
+      }
+      res.status(502).json(
+        failureBody(502, '消息发送失败', {
+          results,
+          failures: summarizeFailures(results),
+          queued: false,
+        }),
+      );
     } catch (error) {
       next(error);
     }
@@ -137,12 +251,21 @@ export function createApp({ config, client }: AppDependencies): Express {
 
   app.get('/notify/nas', authorize, notifyHandler);
   app.post('/notify/nas', authorize, notifyHandler);
-  // 兼容更短的路径，方便手动测试
   app.get('/notify', authorize, notifyHandler);
   app.post('/notify', authorize, notifyHandler);
 
+  if (saveConfig !== undefined) {
+    const adminRouter = createAdminRouter({ runtime, saveConfig });
+    if (adminRouter !== undefined) {
+      app.use('/admin', adminRouter);
+      logger.info('Web 配置页已启用', { path: '/admin', username: runtime.config.admin.username });
+    }
+  }
+
   app.use((_req, res) => {
-    res.status(404).json(failureBody(404, '接口不存在，可用接口：GET/POST /notify/nas、GET /health'));
+    res
+      .status(404)
+      .json(failureBody(404, '接口不存在，可用接口：GET/POST /notify/nas、GET /health'));
   });
 
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
@@ -151,12 +274,6 @@ export function createApp({ config, client }: AppDependencies): Express {
       res.status(400).json(failureBody(400, error.message));
       return;
     }
-    if (error instanceof WeChatApiError) {
-      logger.error('企业微信接口错误', { message: error.message, errcode: error.errcode });
-      res.status(502).json(failureBody(502, error.message, { errcode: error.errcode }));
-      return;
-    }
-    // body-parser 等中间件抛出的 4xx 错误（例如 JSON 解析失败、请求体过大）
     const status = (error as { statusCode?: number; status?: number }).statusCode ??
       (error as { status?: number }).status;
     if (typeof status === 'number' && status >= 400 && status < 500) {

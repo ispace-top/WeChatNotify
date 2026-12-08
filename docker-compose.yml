@@ -1,5 +1,5 @@
 # 群晖/威联通等 NAS 上的 Docker Compose 部署示例。
-# 使用前请先把 .env.example 复制为 .env 并填好企业微信应用信息，
+# 使用前：cp .env.example .env，填写至少一个通知渠道（或设置 ADMIN_PASSWORD 后进 /admin 配置），
 # 然后执行：docker compose up -d
 services:
   wechat-notify:
@@ -8,20 +8,23 @@ services:
     restart: unless-stopped
     ports:
       - "2180:80"
+    env_file:
+      - .env
     environment:
-      TZ: Asia/Shanghai
-      CORP_ID: "${CORP_ID:-}"
-      CORP_SECRET: "${CORP_SECRET:-}"
-      AGENT_ID: "${AGENT_ID:-}"
-      TO_USER: "${TO_USER:-@all}"
-      AUTHOR: "${AUTHOR:-NAS 通知}"
-      URL: "${URL:-}"
-      THUMB_ID: "${THUMB_ID:-}"
-      AUTH_TOKEN: "${AUTH_TOKEN:-}"
-      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      # 容器内固定监听 80（.env 中的 PORT 仅供本地开发使用）
+      PORT: "80"
+      # Web 控制台保存的配置持久化到 ./data/config.json
+      CONFIG_FILE: /data/config.json
+    volumes:
+      # 使用命名卷，避免 NAS 上 bind mount 的 uid 权限问题；
+      # 如需直接查看/编辑配置文件，改为 - ./data:/data 并确保目录属主为 1000:1000
+      - wechat-notify-data:/data
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:80/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
+
+volumes:
+  wechat-notify-data:
