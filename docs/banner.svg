@@ -1,0 +1,86 @@
+<svg width="1200" height="300" viewBox="0 0 1200 300" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="WeChatNotify：把 NAS 通知实时推送到企业微信">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#06101C"/>
+      <stop offset="0.6" stop-color="#0A1B26"/>
+      <stop offset="1" stop-color="#0C2A22"/>
+    </linearGradient>
+    <radialGradient id="glow-green" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1080 150) rotate(90) scale(200 300)">
+      <stop offset="0" stop-color="#07C160" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#07C160" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="360" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#07C160"/>
+      <stop offset="1" stop-color="#3DDC97"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+    </pattern>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="300" rx="18" fill="url(#bg)"/>
+  <rect width="1200" height="300" rx="18" fill="url(#grid)"/>
+  <rect width="1200" height="300" rx="18" fill="url(#glow-green)"/>
+  <circle cx="1050" cy="110" r="90" fill="#07C160" fill-opacity="0.14" filter="url(#soft)"/>
+
+  <!-- 左侧：标题与副标题 -->
+  <text x="64" y="112" fill="#EAF7F0" font-family="PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, sans-serif" font-size="60" font-weight="700" letter-spacing="1">WeChatNotify</text>
+  <text x="66" y="158" fill="#7FE0AE" font-family="PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, sans-serif" font-size="24">把 NAS 告警，实时推送到企业微信 / 微信</text>
+  <rect x="64" y="180" width="220" height="4" rx="2" fill="url(#accent)"/>
+
+  <!-- 标签 -->
+  <g font-family="PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, sans-serif" font-size="17" font-weight="600">
+    <rect x="64" y="208" width="128" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
+    <text x="128" y="231" fill="#8FE8BB" text-anchor="middle">企业微信</text>
+
+    <rect x="204" y="208" width="96" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
+    <text x="252" y="231" fill="#8FE8BB" text-anchor="middle">Docker</text>
+
+    <rect x="312" y="208" width="128" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
+    <text x="376" y="231" fill="#8FE8BB" text-anchor="middle">多架构镜像</text>
+
+    <rect x="452" y="208" width="106" height="34" rx="17" fill="#07C160" fill-opacity="0.14" stroke="#07C160" stroke-opacity="0.5"/>
+    <text x="505" y="231" fill="#8FE8BB" text-anchor="middle">零成本</text>
+  </g>
+
+  <text x="64" y="284" fill="#4E7A66" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13">github.com/ispace-top/WeChatNotify</text>
+
+  <!-- 右侧：NAS → 手机 -->
+  <g>
+    <!-- NAS 主机 -->
+    <rect x="830" y="96" width="122" height="126" rx="14" fill="#0B1E19" stroke="#3DDC97" stroke-opacity="0.7" stroke-width="3"/>
+    <rect x="848" y="116" width="86" height="14" rx="4" fill="#12352A" stroke="#3DDC97" stroke-opacity="0.35"/>
+    <rect x="848" y="140" width="86" height="14" rx="4" fill="#12352A" stroke="#3DDC97" stroke-opacity="0.35"/>
+    <rect x="848" y="164" width="86" height="14" rx="4" fill="#12352A" stroke="#3DDC97" stroke-opacity="0.35"/>
+    <circle cx="862" cy="123" r="3" fill="#07C160"/>
+    <circle cx="862" cy="147" r="3" fill="#3DDC97"/>
+    <circle cx="862" cy="171" r="3" fill="#57E0A5"/>
+    <rect x="848" y="192" width="86" height="6" rx="3" fill="#3DDC97" fill-opacity="0.25"/>
+
+    <!-- 连接箭头 -->
+    <path d="M962 158H1036" stroke="#07C160" stroke-width="3" stroke-linecap="round"/>
+    <path d="M1020 148L1036 158L1020 168" stroke="#07C160" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- 手机 -->
+    <rect x="1046" y="86" width="96" height="158" rx="18" fill="#0B1E19" stroke="#3DDC97" stroke-opacity="0.7" stroke-width="3"/>
+    <rect x="1060" y="106" width="68" height="112" rx="8" fill="#0A2A1E" stroke="#3DDC97" stroke-opacity="0.3"/>
+    <!-- 微信气泡 -->
+    <path d="M1074 132c0-7 7-12 15-12s15 5 15 12-7 12-15 12c-2 0-4 0-6-1l-6 3 1-5c-2-2-4-5-4-9z" fill="#07C160"/>
+    <circle cx="1085" cy="131" r="1.6" fill="#06101C"/>
+    <circle cx="1091" cy="131" r="1.6" fill="#06101C"/>
+    <circle cx="1097" cy="131" r="1.6" fill="#06101C"/>
+    <!-- 通知铃铛 -->
+    <path d="M1094 176c-5 0-8 4-8 8v6l-3 4h22l-3-4v-6c0-4-3-8-8-8z" fill="#3DDC97" fill-opacity="0.85"/>
+    <circle cx="1094" cy="197" r="3" fill="#3DDC97" fill-opacity="0.85"/>
+    <rect x="1074" y="224" width="40" height="6" rx="3" fill="#3DDC97" fill-opacity="0.3"/>
+  </g>
+
+  <!-- 信号装饰 -->
+  <g stroke="#3DDC97" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.7">
+    <path d="M1148 70a26 26 0 0 1 10 20"/>
+    <path d="M1160 58a42 42 0 0 1 16 32"/>
+  </g>
+</svg>

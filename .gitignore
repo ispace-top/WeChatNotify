@@ -1,4 +1,18 @@
-yarn.lock
+# 依赖与构建产物
 node_modules/
 build/
-package-lock.json
+dist/
+coverage/
+
+# 本地配置（含密钥，切勿提交）
+.env
+.env.local
+.env.*.local
+
+# 日志与系统文件
+*.log
+.DS_Store
+.idea/
+.vscode/
+
+yarn.lock

@@ -1,14 +1,35 @@
-FROM node:18.20.0-alpine
+# ---------- 构建阶段：安装依赖并编译 TypeScript ----------
+FROM node:24-alpine AS build
+WORKDIR /app
 
-ARG NODE_ENV=production
-ENV NODE_ENV ${NODE_ENV}
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 
-COPY ./build /build
-COPY ./package.json /package.json
-COPY ./package-lock.json /package-lock.json
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev
 
-RUN NODE_ENV=$NODE_ENV npm install
+# ---------- 运行阶段：只保留生产依赖与编译产物 ----------
+FROM node:24-alpine AS runtime
 
+ENV NODE_ENV=production \
+    PORT=80 \
+    LOG_LEVEL=info
+
+WORKDIR /app
+
+# 允许非 root 用户（node）绑定 80 端口
+RUN apk add --no-cache libcap \
+    && setcap cap_net_bind_service=+ep "$(command -v node)"
+
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/build ./build
+
+USER node
 EXPOSE 80
 
-CMD ["node","build/app.js"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||80)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["node", "build/main.js"]

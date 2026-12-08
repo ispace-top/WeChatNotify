@@ -1,0 +1,27 @@
+# 群晖/威联通等 NAS 上的 Docker Compose 部署示例。
+# 使用前请先把 .env.example 复制为 .env 并填好企业微信应用信息，
+# 然后执行：docker compose up -d
+services:
+  wechat-notify:
+    image: blackheads/wechat_notify:latest
+    container_name: wechat-notify
+    restart: unless-stopped
+    ports:
+      - "2180:80"
+    environment:
+      TZ: Asia/Shanghai
+      CORP_ID: "${CORP_ID:-}"
+      CORP_SECRET: "${CORP_SECRET:-}"
+      AGENT_ID: "${AGENT_ID:-}"
+      TO_USER: "${TO_USER:-@all}"
+      AUTHOR: "${AUTHOR:-NAS 通知}"
+      URL: "${URL:-}"
+      THUMB_ID: "${THUMB_ID:-}"
+      AUTH_TOKEN: "${AUTH_TOKEN:-}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:80/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

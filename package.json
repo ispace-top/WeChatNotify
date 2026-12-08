@@ -1,24 +1,41 @@
 {
-  "name": "notifywechat",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "tsc":"tsc",
-    "start:prod":"node ./build/app.js"
-  },
-  "keywords": [],
-  "author": "",
+  "name": "wechat-notify",
+  "version": "1.1.0",
+  "description": "把群晖等 NAS 的通知转发到企业微信（微信）的轻量 HTTP 服务",
+  "main": "build/main.js",
   "license": "ISC",
+  "author": "ispace-top",
+  "keywords": [
+    "wechat",
+    "wecom",
+    "notification",
+    "nas",
+    "synology",
+    "docker",
+    "typescript"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "dev": "node --watch --env-file-if-exists=.env --import tsx src/main.ts",
+    "start": "node build/main.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
   "dependencies": {
-    "@types/express": "^4.17.13",
-    "@types/node": "^20.12.5",
-    "axios": "^0.28.0",
-    "express": "^4.18.1"
+    "axios": "^1.22.0",
+    "express": "^5.3.0"
   },
   "devDependencies": {
-    "ts-node": "^10.8.2",
-    "typescript": "^5.3.3"
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.7",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
   }
 }
