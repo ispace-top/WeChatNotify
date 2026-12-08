@@ -1,5 +1,5 @@
 # ---------- 构建阶段：安装依赖并编译 TypeScript ----------
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -10,7 +10,7 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 # ---------- 运行阶段：只保留生产依赖与编译产物 ----------
-FROM node:24-alpine AS runtime
+FROM node:26-alpine AS runtime
 
 ENV NODE_ENV=production \
     PORT=80 \
