@@ -255,5 +255,8 @@ loadLogs();
 setInterval(refreshStatusApi, 15000);
 setInterval(loadLogs, 15000);
 </script>
+<footer style="text-align:center;padding:18px 12px;font-size:12px;color:var(--muted)">
+  ⭐ 喜欢 WeChatNotify？<a href="https://github.com/ispace-top/WeChatNotify" target="_blank" rel="noopener" style="color:var(--green);text-decoration:underline">在 GitHub 点个 Star</a>
+</footer>
 </body>
 </html>`;

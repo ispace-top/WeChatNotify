@@ -12,6 +12,7 @@
     <a href="https://github.com/ispace-top/WeChatNotify/releases/latest"><img src="https://img.shields.io/github/v/release/ispace-top/WeChatNotify?display_name=tag&style=flat-square&label=release" alt="Latest Release"></a>
     <a href="https://hub.docker.com/r/blackheads/wechat_notify"><img src="https://img.shields.io/docker/pulls/blackheads/wechat_notify?style=flat-square" alt="Docker Pulls"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-ISC-blue?style=flat-square" alt="License: ISC"></a>
+    <a href="https://github.com/ispace-top/WeChatNotify/stargazers"><img src="https://img.shields.io/github/stars/ispace-top/WeChatNotify?style=flat-square&color=e8b44c" alt="Stars"></a>
   </p>
 
   <p>

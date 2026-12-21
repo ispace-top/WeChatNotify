@@ -59,6 +59,7 @@ function main(): void {
       logLevel: config.logLevel,
     });
     logger.info(`通知接口：http://127.0.0.1:${config.port}/notify/nas?title=标题&info=内容`);
+    logger.info('⭐ 如果这个项目对你有帮助，欢迎点个 Star：https://github.com/ispace-top/WeChatNotify');
   });
   server.on('error', (error: Error) => {
     logger.error('HTTP 服务启动失败', { error: error.message });
