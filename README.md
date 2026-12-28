@@ -7,8 +7,6 @@
   一条 HTTP 请求即可转发，Docker 一键部署，支持 8 个通知渠道、消息模板、失败重试与 Web 可视化配置。</p>
 
   <p>
-    <a href="https://github.com/ispace-top/WeChatNotify/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ispace-top/WeChatNotify/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
-    <a href="https://github.com/ispace-top/WeChatNotify/actions/workflows/docker-image.yml"><img src="https://img.shields.io/github/actions/workflow/status/ispace-top/WeChatNotify/docker-image.yml?style=flat-square&label=docker%20image" alt="Docker Image CI"></a>
     <a href="https://github.com/ispace-top/WeChatNotify/releases/latest"><img src="https://img.shields.io/github/v/release/ispace-top/WeChatNotify?display_name=tag&style=flat-square&label=release" alt="Latest Release"></a>
     <a href="https://hub.docker.com/r/blackheads/wechat_notify"><img src="https://img.shields.io/docker/pulls/blackheads/wechat_notify?style=flat-square" alt="Docker Pulls"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-ISC-blue?style=flat-square" alt="License: ISC"></a>
@@ -349,67 +347,6 @@ curl -X POST "http://NAS_IP:2180/notify/nas" \
 分别填写 `BARK_KEY`、`PUSHDEER_KEY`、`SERVERCHAN_KEY` 即可；自建服务可通过 `BARK_URL` / `PUSHDEER_URL` / `SERVERCHAN_URL` 指向自己的地址。
 </details>
 
-## 🖥️ 本地开发
-
-环境要求：**Node.js ≥ 20**（推荐 22/24）。
-
-```bash
-git clone https://github.com/ispace-top/WeChatNotify.git
-cd WeChatNotify
-npm ci
-
-cp .env.example .env   # 填写至少一个渠道
-npm run dev            # 开发模式（自动读取 .env、修改后自动重启）
-
-npm run typecheck      # TypeScript 类型检查
-npm test               # 运行单元测试（117 个）
-npm run build && npm start   # 编译并启动生产版本
-```
-
-项目结构：
-
-```
-WeChatNotify/
-├── src/
-│   ├── main.ts            # 启动入口：加载配置、监听端口、优雅退出
-│   ├── app.ts             # Express 路由（通知接口 / 健康检查 / 鉴权）
-│   ├── admin.ts           # Web 控制台（Basic Auth + JSON API）
-│   ├── admin_page.ts      # 单文件管理页面
-│   ├── config.ts          # 环境变量解析与校验
-│   ├── config_store.ts    # 配置文件读写与合并
-│   ├── channels.ts        # 渠道元数据 / 默认值 / 校验
-│   ├── messages.ts        # 参数解析 / 模板渲染 / 消息转换
-│   ├── service.ts         # 模板应用
-│   ├── queue.ts           # 失败重试队列（指数退避）
-│   ├── guards.ts          # 去重 / 限流
-│   ├── logs.ts            # 发送日志环形缓冲
-│   ├── runtime.ts         # 运行时状态与渠道热更新
-│   ├── providers/         # 8 个渠道实现 + 注册表
-│   └── ...
-├── test/                  # Vitest 单元测试
-├── docs/                  # README 头图与截图
-├── Dockerfile             # 多阶段构建（非 root 运行）
-└── docker-compose.yml     # NAS Compose 部署示例
-```
-
-## 🔧 CI/CD 与镜像发布
-
-| 工作流 | 触发 | 内容 |
-| :--- | :--- | :--- |
-| [`ci.yml`](.github/workflows/ci.yml) | push `main` / PR | 类型检查 + 117 个单元测试 + 编译 |
-| [`docker-image.yml`](.github/workflows/docker-image.yml) | 推送 `v*` tag / 手动触发 | 构建并推送 `amd64` + `arm64` 多架构镜像到 Docker Hub |
-
-发布新版本：
-
-```bash
-# 1. 修改 package.json / CHANGELOG.md 中的版本号
-# 2. 打 tag 并推送，工作流会自动构建多架构镜像
-git tag v1.3.0
-git push origin v1.3.0
-# 3. 创建 GitHub Release 记录更新说明
-gh release create v1.3.0 --generate-notes
-```
-
 ## ❓ 常见问题
 
 <details>
@@ -491,7 +428,6 @@ docker pull blackheads/wechat_notify:latest
 欢迎提 [Issue](https://github.com/ispace-top/WeChatNotify/issues) 或 PR：
 
 - 修复 bug / 新增功能时请补上对应单元测试；
-- 提交前请确保 `npm run typecheck && npm test && npm run build` 全部通过；
 - 新增通知渠道请实现 `src/providers/types.ts` 中的 `NotificationProvider` 接口，并在 `registry.ts` 注册；
 - 如果这个项目帮你省下了短信费，欢迎点个 **⭐ Star** 支持一下！
 
