@@ -19,6 +19,11 @@
     <img src="https://img.shields.io/badge/Express-5-000000?style=flat-square&logo=express&logoColor=white" alt="Express 5">
     <img src="https://img.shields.io/badge/amd64%20%2B%20arm64-multi--arch-07C160?style=flat-square" alt="Multi-arch">
   </p>
+  <p>
+    <a href="https://linux.do" alt="LINUX DO">
+      <img src="https://img.shields.io/badge/LINUX-DO-FFB003?style=flat-square" alt="LINUX DO 社区">
+    </a>
+  </p>
 </div>
 
 ---
